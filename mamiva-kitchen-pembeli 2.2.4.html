@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* =========================================================================
+   CONFIG – satu-satunya tempat mengedit pengaturan aplikasi ini.
+   Pengaturan toko (nama, WhatsApp, ongkir, rekening, logo) diubah lewat dashboard Admin.
+   ========================================================================= */
+const CONFIG = {
+  // URL Web App dari Google Apps Script (akhiran /exec)
+  gasUrl: 'https://script.google.com/macros/s/AKfycbwe9mLBpEzj1fUYZZ_fvjDhwngBvYaQqn4Y7UcuYpMwvbKnFaCfCwO9gRznJmNIhniE/exec',
+
+  // Nama toko cadangan, dipakai sebelum data dari Spreadsheet termuat
+  namaToko: 'Mamiva Kitchen',
+
+  // Warna brand, sesuaikan dengan logo
+  warna: { brand: '#E0792B', brandDark: '#B95E17', ink: '#1F2A24', paper: '#FAF6EF' },
+
+  // Pilihan metode pembayaran di formulir. "tipe" menentukan informasi yang tampil:
+  // "transfer" (nomor rekening), "qris" (gambar QRIS), atau "tunai" (teks uang pas)
+  metodePembayaran: [
+    { label: 'Transfer Bank', tipe: 'transfer' },
+    { label: 'QRIS', tipe: 'qris' },
+    { label: 'Tunai (COD / saat ambil)', tipe: 'tunai' }
+  ],
+
+  // Gambar QRIS cadangan, dipakai jika belum ada QRIS yang diunggah di dashboard Admin
+  qrisUrl: 'qris.png',
+
+  // Teks yang tampil saat pembeli memilih tunai
+  teksTunai: 'Mohon menggunakan uang pas, terima kasih.',
+
+  // Batas waktu koneksi ke server, dalam detik
+  timeoutDetik: 25,
+
+  // Lebar maksimum foto produk dan logo, dalam pixel
+  fotoLebar: 360,
+  logoLebar: 300
+};
+
+// Menerapkan warna dan judul dari CONFIG
+const rootStyle = document.documentElement.style;
+rootStyle.setProperty('--brand', CONFIG.warna.brand);
+rootStyle.setProperty('--brand-dark', CONFIG.warna.brandDark);
+rootStyle.setProperty('--ink', CONFIG.warna.ink);
+rootStyle.setProperty('--paper', CONFIG.warna.paper);
+document.title = CONFIG.namaToko + ' – Order Form';
+</script>
+<title>Mamiva Kitchen – Order Form</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Warna brand (--brand, --brand-dark, --ink, --paper) diatur di CONFIG pada bagian head */
+:root{--white:#fff;--line:#E6DED0;--muted:#6B6A63;--ok:#2F7D4F;--err:#B42318;--r:14px}
+*{box-sizing:border-box}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+body{margin:0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--paper);color:var(--ink);line-height:1.5;font-size:16px}
+button,input,select,textarea{font:inherit;color:inherit}
+h2{font-size:1.2rem;margin:0}h3{margin:0;font-size:1rem}
+.wrap{max-width:960px;margin:0 auto;padding:16px}
+header{background:var(--ink);color:#fff;position:sticky;top:0;z-index:20}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:960px;margin:0 auto;padding:10px 16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.05rem;min-width:0}
+.brand img,.logo-ph{width:44px;height:44px;border-radius:10px;flex:none;object-fit:contain;background:#fff}
+.logo-ph{display:grid;place-items:center;background:var(--brand);font-weight:800;color:#fff}
+.nav button,.tabs button{background:none;border:0;color:#D5DDD7;padding:8px 14px;border-radius:999px;cursor:pointer;font-weight:600}
+.nav button.on,.tabs button.on{background:var(--brand);color:#fff}
+.card{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.form{display:grid;gap:14px}
+label{display:grid;gap:6px;font-weight:600;font-size:.92rem}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid #CFC6B6;border-radius:10px;background:#fff;min-width:0}
+input[type=radio],input[type=checkbox]{width:auto;accent-color:var(--brand)}
+.row2{display:grid;gap:14px}
+@media(min-width:640px){.row2{grid-template-columns:1fr 1fr}}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;margin:0}
+legend{font-weight:600;font-size:.92rem;padding:0 4px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:.92rem;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
+.chip:has(input:checked){border-color:var(--brand);background:#FFF3E8}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:12px;padding:13px 18px;font-weight:800;cursor:pointer;font-size:1rem}
+.btn:hover{background:var(--brand-dark)}
+.btn:disabled{opacity:.6;cursor:wait}
+.btn.small,.ghost.small{padding:7px 12px;font-size:.88rem}
+.ghost{background:#fff;border:1px solid #CFC6B6;border-radius:12px;padding:12px 16px;font-weight:600;cursor:pointer}
+.danger{background:#fff;color:var(--err);border:1px solid #F1C0BA;border-radius:12px;padding:12px 16px;font-weight:600;cursor:pointer}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+.grid{display:grid;gap:12px;margin-bottom:20px}
+.item{display:grid;grid-template-columns:88px 1fr;gap:12px;background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.item img,.noimg{width:88px;height:88px;object-fit:cover;border-radius:10px;background:#EFE7D8}
+.noimg{display:grid;place-items:center;color:var(--muted);font-size:.8rem}
+.info{min-width:0}
+.desc{margin:2px 0;color:var(--muted);font-size:.9rem}
+.price{margin:4px 0 0;font-weight:800;color:var(--brand-dark)}
+.ctrl{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.ctrl .catatan{grid-column:1/-1}
+.stepper{display:flex;align-items:center;border:1px solid #CFC6B6;border-radius:10px;overflow:hidden}
+.stepper button{width:40px;height:42px;border:0;background:#F6F1E8;cursor:pointer;font-size:1.2rem}
+.stepper input{width:56px;text-align:center;border:0;border-radius:0;padding:8px 0}
+@media(min-width:720px){.item{grid-template-columns:88px 1fr 300px;align-items:start}.ctrl{grid-column:auto;grid-template-columns:1fr}.ctrl .catatan{grid-column:auto}}
+.summary{background:#FFF8EF;border-radius:var(--r);padding:14px}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+td{padding:6px 0;border-bottom:1px dashed var(--line);vertical-align:top}
+.r{text-align:right;white-space:nowrap}
+.tot td{border:0;font-weight:800;font-size:1.08rem;padding-top:10px}
+.err-box{background:#FEF3F2;color:var(--err);border-radius:10px;padding:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;background:var(--ink);padding:8px;border-radius:14px;margin-bottom:14px}
+.list{display:grid;gap:8px;margin-top:16px}
+.row-item{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px}
+.row-item>div:nth-child(2){flex:1;min-width:0}
+.thumb{width:52px;height:52px;object-fit:cover;border-radius:8px;background:#EFE7D8;flex:none}
+.preview{width:120px;height:120px;object-fit:cover;border-radius:10px}
+.badge{background:#EEE;color:var(--muted);font-size:.75rem;padding:2px 8px;border-radius:999px}
+.order{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:4px;font-size:.92rem}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,160%);width:min(92vw,520px);background:var(--ink);color:#fff;padding:14px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);transition:transform .3s;z-index:50}
+.toast.show{transform:translate(-50%,0)}
+.toast.ok{background:var(--ok)}.toast.err{background:var(--err)}
+.toast a{color:#fff;font-weight:800}
+.narrow{max-width:420px;margin:24px auto}
+.bayar-info{background:#FFF8EF;border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.bayar-info h3{margin:0 0 6px}
+.bayar-info .hint{margin:0 0 8px}
+.qris-img{display:block;width:100%;max-width:280px;margin:8px auto 0;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.rek{font-size:1.1rem;font-weight:800;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;word-break:break-word}
+.tunai-note{margin:0;font-size:1.05rem;font-weight:700}
+.jam{display:flex;align-items:center;gap:8px}
+.jam select{flex:1}
+.jam span{font-weight:800}
+.catatan-bayar{flex:0 0 100%;width:100%;margin:0 0 2px;font-size:.84rem;line-height:1.45;color:var(--muted);font-weight:400}
+
+/* ===== PENYESUAIAN TAMPILAN RESPONSIF (HP, tablet, laptop) ===== */
+/* Dasar: tampilan HP */
+img{max-width:100%}
+h2{font-size:1.1rem}
+.wrap{padding:12px 14px}
+.bar{padding:10px 14px;gap:10px}
+.brand{font-size:1rem;gap:8px;min-width:0}
+.brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.brand img,.logo-ph{width:40px;height:40px;border-radius:10px}
+.card{padding:14px;border-radius:12px}
+.form{gap:12px}
+label{font-size:.9rem;gap:5px}
+input,select,textarea{padding:11px 12px;min-height:44px}
+input[type=radio],input[type=checkbox]{min-height:0;width:18px;height:18px}
+fieldset{padding:10px 12px;gap:8px}
+legend{font-size:.9rem}
+.chip{padding:9px 14px;font-size:.9rem;min-height:42px}
+.btn{padding:13px 18px;min-height:48px;font-size:1rem}
+#submitBtn{width:100%}
+.ghost,.danger{padding:11px 14px;min-height:44px}
+.btn.small,.ghost.small{padding:8px 12px;min-height:40px;font-size:.88rem}
+.hint{font-size:.84rem;overflow-wrap:break-word}
+.grid{gap:10px;margin-bottom:16px}
+.item{grid-template-columns:76px 1fr;gap:10px;padding:10px;border-radius:12px}
+.item img,.noimg{width:76px;height:76px;border-radius:9px}
+.item h3{font-size:.98rem;line-height:1.3;overflow-wrap:break-word}
+.desc{font-size:.84rem;overflow-wrap:break-word}
+.price{font-size:.98rem}
+.ctrl{gap:8px}
+.ctrl select{min-height:44px}
+.stepper button{width:46px;height:44px;font-size:1.25rem}
+.stepper input{width:52px;height:44px}
+.summary{padding:12px}
+table{font-size:.92rem}
+td{overflow-wrap:break-word}
+.tot td{font-size:1rem}
+.tabs{gap:6px;padding:8px;border-radius:12px}
+.tabs button{padding:8px 12px;min-height:40px;font-size:.92rem}
+.row-item{gap:10px;padding:10px}
+.thumb{width:46px;height:46px}
+.preview{width:100px;height:100px}
+.order{padding:12px;font-size:.9rem}
+.toast{width:min(92vw,520px);bottom:calc(14px + env(safe-area-inset-bottom,0px));font-size:.92rem;padding:12px 14px}
+.bayar-info{padding:12px}
+.rek{font-size:1rem;padding:10px;overflow-wrap:anywhere}
+.qris-img{max-width:240px}
+.tunai-note{font-size:1rem}
+
+/* Tablet (mulai 640px) */
+@media(min-width:640px){
+  .wrap{padding:16px 20px}
+  .bar{padding:12px 20px}
+  .brand{font-size:1.05rem}
+  .brand img,.logo-ph{width:44px;height:44px}
+  h2{font-size:1.15rem}
+  .card{padding:18px 20px}
+  .form{gap:14px}
+  .item{grid-template-columns:88px 1fr;padding:12px}
+  .item img,.noimg{width:88px;height:88px}
+  .grid{gap:12px}
+  .thumb{width:52px;height:52px}
+  .preview{width:120px;height:120px}
+  .qris-img{max-width:280px}
+  #submitBtn{width:auto;min-width:240px;justify-self:start}
+}
+/* Lebar layar tablet dengan kontrol di kolom samping (mulai 720px) */
+@media(min-width:720px){
+  .item{grid-template-columns:88px 1fr 300px}
+}
+/* Laptop (mulai 1024px): ruang dimanfaatkan, tetap proporsional */
+@media(min-width:1024px){
+  .wrap{padding:24px}
+  .bar{padding:14px 24px}
+  h2{font-size:1.25rem}
+  .card{padding:22px 24px}
+  .form{gap:16px}
+  .grid{gap:14px}
+  .item{grid-template-columns:96px 1fr 300px;padding:14px}
+  .item img,.noimg{width:96px;height:96px}
+  .summary{padding:16px}
+  .rek{font-size:1.05rem}
+}
+/* ===== PAGINATION & TATA LETAK MENU ===== */
+#products{grid-template-columns:1fr;scroll-margin-top:72px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 20px;padding:10px;background:var(--white);border:1px solid var(--line);border-radius:var(--r)}
+.pager[hidden]{display:none}
+.pager button{min-width:96px;min-height:44px;padding:10px 12px}
+.pager button:disabled{opacity:.45;cursor:not-allowed}
+.pg-info{flex:1;text-align:center;font-weight:600;font-size:.92rem}
+@media(min-width:640px){
+  #products{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .item{display:flex;flex-direction:column;gap:10px}
+  .item img,.noimg{width:100%;height:auto;aspect-ratio:4/3}
+  .item .ctrl{grid-template-columns:1fr}
+  .pager{padding:12px 14px}
+  .pager button{min-width:120px}
+}
+@media(min-width:1024px){
+  #products{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pg-info{font-size:1rem}
+}
+/* ===== TOMBOL SALIN NOMOR REKENING ===== */
+.rek-baris{display:flex;align-items:stretch;gap:10px;margin-top:6px}
+.rek-baris .rek{flex:1;min-width:0;margin-top:0}
+.btn-salin{flex:none;min-width:96px;min-height:44px;padding:10px 14px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:800;font-size:.95rem;cursor:pointer;transition:background .2s}
+.btn-salin:hover{background:var(--brand-dark)}
+.btn-salin.tersalin{background:var(--ok)}
+@media(max-width:380px){
+  .rek-baris{flex-direction:column}
+  .btn-salin{width:100%}
+}
+.var-ket{font-size:.84rem;color:var(--muted);margin:2px 0 0;overflow-wrap:break-word}
+.var-ket[hidden]{display:none}
+/* ===== DAFTAR VARIAN DALAM SATU MENU ===== */
+.vlist{grid-column:1/-1;display:grid}
+.vrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.vrow:last-child{border-bottom:0}
+.vinfo{min-width:0;display:grid;gap:2px}
+.vnama{font-weight:700;font-size:.95rem;overflow-wrap:anywhere}
+.vharga{font-weight:700;font-size:.9rem;color:var(--brand-dark)}
+.vinfo .var-ket{margin:0}
+.vrow .stepper{flex:none}
+/* ===== KERANJANG, PILIH VARIAN, DAN DATA PELANGGAN ===== */
+[hidden]{display:none!important}
+.btn-pilih{width:100%;min-height:44px}
+.keranjang{margin-bottom:16px;display:grid;gap:12px}
+.krow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.krow:last-child{border-bottom:0}
+.kinfo{min-width:0;display:grid;gap:2px}
+.kinfo b{overflow-wrap:anywhere}
+.khar{color:var(--muted);font-size:.84rem}
+.kaksi{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.kq{min-width:44px;display:grid;place-items:center;font-weight:700;background:#fff}
+.ktotal{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ktotal b{color:var(--brand-dark);font-size:1.05rem}
+#lanjut{width:100%}
+.modal{position:fixed;inset:0;background:rgba(31,42,36,.55);display:flex;align-items:flex-end;justify-content:center;z-index:40}
+.modal-kotak{background:var(--white);width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px;display:grid;gap:12px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modal-head h2{overflow-wrap:anywhere}
+.modal-aksi{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.modal-aksi .btn,.modal-aksi .ghost{min-width:140px;min-height:46px}
+@media(min-width:640px){
+  .modal{align-items:center;padding:20px}
+  .modal-kotak{border-radius:16px}
+}
+.bilah{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:var(--ink);color:#fff;box-shadow:0 -4px 16px rgba(0,0,0,.15)}
+.bilah #bilahTeks{font-weight:700;font-size:.95rem}
+body.ada-bilah{padding-bottom:84px}
+@media(min-width:1024px){.bilah{padding:12px 24px}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><div class="logo-ph" id="logoBox">M</div><span id="storeName"></span></div>
+</div></header>
+
+<main class="wrap">
+<section id="viewOrder">
+  <div id="products" class="grid"></div>
+  <nav id="pager" class="pager" aria-label="Halaman menu" hidden>
+    <button type="button" class="ghost" id="pgPrev">Previous</button>
+    <span id="pgInfo" class="pg-info">Halaman 1 dari 1</span>
+    <button type="button" class="ghost" id="pgNext">Next</button>
+  </nav>
+
+  <section id="keranjang" class="card keranjang">
+    <h2>Keranjang</h2>
+    <p id="keranjangKosong" class="hint">Keranjang masih kosong. Pilih menu di atas untuk menambahkan pesanan.</p>
+    <div id="keranjangIsi" hidden>
+      <div id="keranjangList"></div>
+      <div class="ktotal"><span>Subtotal</span><b id="keranjangTotal">Rp0</b></div>
+      <button type="button" class="btn" id="lanjut">Lanjut ke data pelanggan</button>
+    </div>
+  </section>
+  <form id="orderForm" class="card form" novalidate hidden>
+    <h2>Data pelanggan</h2>
+    <div class="row2">
+      <label>Nama lengkap *<input name="nama" autocomplete="name"></label>
+      <label>Nomor WhatsApp *<input name="wa" inputmode="tel" placeholder="081234567890" autocomplete="tel"></label>
+    </div>
+    <div class="row2">
+      <label>Tanggal pemesanan<input name="tglPesan" readonly></label>
+      <div class="row2" style="grid-column:1/-1">
+      <label>Tanggal ambil/kirim *<input type="date" name="tglAmbilTgl"></label>
+      <label>Jam ambil/kirim * (format 24 jam)
+        <div class="jam"><select name="tglAmbilJam" aria-label="Jam"></select><span>:</span><select name="tglAmbilMenit" aria-label="Menit"></select></div>
+      </label>
+    </div>
+    </div>
+    <fieldset><legend>Metode penerimaan *</legend>
+      <label class="chip"><input type="radio" name="metode" value="Pickup" checked> Diambil sendiri (Pickup)</label>
+      <label class="chip"><input type="radio" name="metode" value="Delivery"> Diantar (Delivery)</label>
+    </fieldset>
+    <label>Alamat pengiriman <span id="alamatNote" class="hint"></span><textarea name="alamat" rows="2" placeholder="Jalan, nomor, RT/RW, kelurahan"></textarea></label>
+    <fieldset><legend>Metode pembayaran *</legend>
+      <p class="catatan-bayar">(Harga belum termasuk ongkir. Harap tanyakan kepada admin untuk informasi biaya pengiriman.)</p>
+      <div id="bayarBox" style="display:contents"></div>
+    </fieldset>
+    <div id="bayarInfo" class="bayar-info" hidden></div>
+    <label>Catatan tambahan<textarea name="catatan" rows="2" maxlength="300"></textarea></label>
+    <div id="summary" class="summary"></div>
+    <button id="submitBtn" class="btn" type="submit">Kirim Pesanan via WhatsApp</button>
+    <p class="hint">Pesanan disimpan ke sistem terlebih dahulu. WhatsApp terbuka setelah penyimpanan berhasil.</p>
+  </form>
+</section>
+
+</main>
+
+<div id="pilihModal" class="modal" hidden>
+  <div class="modal-kotak" role="dialog" aria-modal="true" aria-labelledby="pilihJudul">
+    <div class="modal-head"><h2 id="pilihJudul">Pilih varian</h2><button type="button" class="ghost small" id="pilihTutup" aria-label="Tutup">Tutup</button></div>
+    <div id="pilihVarian" class="vlist"></div>
+    <input id="pilihCatatan" class="catatan" placeholder="Catatan produk (opsional)" maxlength="120">
+    <div class="modal-aksi">
+      <button type="button" class="ghost" id="pilihBatal">Batal</button>
+      <button type="button" class="btn" id="pilihSimpan">Tambah ke keranjang</button>
+    </div>
+  </div>
+</div>
+<div id="bilah" class="bilah" hidden>
+  <span id="bilahTeks">0 porsi</span>
+  <button type="button" class="btn small" id="bilahLihat">Lihat keranjang</button>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* Nilai di bawah diambil dari CONFIG (bagian head) */
+const GAS_URL = CONFIG.gasUrl;
+const TIMEOUT_MS = CONFIG.timeoutDetik * 1000;
+const MAX_CELL = 45000; // batas teknis sel Spreadsheet, tidak perlu diubah
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+const clampQty = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(99, Math.max(0, n)) : 0; };
+const localISO = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const fmtTgl = v => v ? new Date(v).toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' }) : '-';
+
+let S = { products: [], settings: {} }, ADMIN_PW = '', ALL = [], pending = null;
+
+function toast(html, type = '', ms = 7000) {
+  const t = $('#toast');
+  t.innerHTML = html; t.className = 'toast show ' + type;
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* Semua komunikasi ke server lewat sini. Permintaan POST memakai text/plain agar tidak diblokir CORS. */
+async function api(body) {
+  const url = String(GAS_URL || '').trim();
+  if (!url || url.startsWith('PASTE_')) throw new Error('URL Web App belum diisi. Isi gasUrl di bagian CONFIG (atas file HTML).');
+  if (!/\/exec$/.test(url)) throw new Error('URL Web App harus berakhiran /exec. Salin ulang URL dari Deploy > Manage deployments.');
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, body
+      ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctrl.signal }
+      : { signal: ctrl.signal });
+    if (!res.ok) throw new Error('Server merespons dengan status ' + res.status + '.');
+    let j;
+    try { j = await res.json(); }
+    catch { throw new Error('Respons server tidak valid. Pastikan Web App di-deploy dengan akses "Anyone".'); }
+    if (!j.ok) throw new Error(j.error || 'Permintaan ditolak server.');
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Server tidak merespons dalam batas waktu. Periksa internet lalu coba lagi.');
+    if (e instanceof TypeError) throw new Error('Gagal menghubungi Google Apps Script. Periksa: (1) gasUrl di CONFIG benar; (2) deployment Web App memakai "Who has access: Anyone"; (3) SPREADSHEET_ID di Code.gs benar dan sudah di-deploy ulang; (4) internet aktif. Detail: ' + e.message);
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+/* Mengecilkan foto agar muat di satu sel Spreadsheet */
+function compress(file, maxW) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, maxW / img.width), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      for (const q of [0.8, 0.65, 0.5, 0.35]) {
+        const d = c.toDataURL('image/jpeg', q);
+        if (d.length <= MAX_CELL) return resolve(d);
+      }
+      reject(new Error('Foto terlalu besar. Pilih foto lain.'));
+    };
+    img.onerror = () => reject(new Error('File gambar tidak dapat dibaca.'));
+    img.src = url;
+  });
+}
+
+/* ===== Memuat menu & pengaturan ===== */
+async function refreshPublic() {
+  const j = await api(null);
+  S = { products: j.products, settings: j.settings };
+  applySettings();
+}
+
+async function load() {
+  $('#products').innerHTML = '<p class="hint">Memuat menu…</p>';
+  try {
+    await refreshPublic();
+    renderProducts(); renderKeranjang(); renderSummary();
+  } catch (e) {
+    $('#pager').hidden = true;
+    $('#products').innerHTML = `<div class="err-box">${esc(e.message)}<br><button class="btn small" style="margin-top:8px" onclick="load()">Coba lagi</button></div>`;
+  }
+}
+
+function applySettings() {
+  const s = S.settings, name = s.nama_toko || CONFIG.namaToko;
+  document.title = name + ' – Order Form';
+  $('#storeName').textContent = name;
+  $('#logoBox').outerHTML = s.logo
+    ? `<img id="logoBox" src="${s.logo}" alt="Logo ${esc(name)}">`
+    : `<div class="logo-ph" id="logoBox">${esc(name.charAt(0))}</div>`;
+}
+
+/* ===== Daftar menu dengan halaman (maks. 15 menu per halaman) ===== */
+const PER_PAGE = 15;
+let PAGE = 1;
+const CART = {}; // pilihan pembeli per menu, tetap tersimpan saat pindah halaman
+
+function totalHalaman() { return Math.max(1, Math.ceil(S.products.length / PER_PAGE)); }
+
+function renderProducts() {
+  const box = $('#products');
+  if (!S.products.length) {
+    box.innerHTML = '<p class="hint">Belum ada menu yang tersedia.</p>';
+    $('#pager').hidden = true;
+    return;
+  }
+  PAGE = Math.min(Math.max(1, PAGE), totalHalaman());
+  const awal = (PAGE - 1) * PER_PAGE;
+  box.innerHTML = S.products.slice(awal, awal + PER_PAGE).map(p => {
+    const termurah = Math.min(...p.varian.map(v => v.harga));
+    const c = CART[p.id];
+    const jumlah = c ? Object.values(c.qtys).reduce((a, b) => a + b, 0) : 0;
+    return `<article class="item" data-id="${esc(p.id)}">
+      ${p.foto ? `<img src="${esc(p.foto)}" alt="${esc(p.nama)}">` : '<div class="noimg">Foto</div>'}
+      <div class="info"><h3>${esc(p.nama)}</h3><p class="desc">${esc(p.deskripsi)}</p>
+        <p class="price">${p.varian.length > 1 ? 'Mulai ' : ''}${rp(termurah)}</p>
+        ${jumlah ? `<p class="hint">Di keranjang: ${jumlah} porsi</p>` : ''}</div>
+      <div class="ctrl"><button type="button" class="btn btn-pilih" data-pilih="${esc(p.id)}">Pilih${p.varian.length > 1 ? ' varian' : ''}</button></div>
+    </article>`;
+  }).join('');
+  renderPager();
+}
+
+function renderPager() {
+  const n = totalHalaman();
+  $('#pager').hidden = false;
+  $('#pgInfo').textContent = `Halaman ${PAGE} dari ${n}`;
+  $('#pgPrev').disabled = PAGE <= 1;
+  $('#pgNext').disabled = PAGE >= n;
+}
+
+// Menyimpan isian menu yang tampil, lalu pindah halaman
+function gantiHalaman(selisih) {
+  PAGE += selisih;
+  renderProducts();
+  $('#products').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Membaca isian menu yang sedang tampil ke CART
+
+/* ===== Informasi pembayaran: QRIS, transfer, atau tunai ===== */
+function renderPaymentInfo() {
+  const box = $('#bayarInfo');
+  const pilih = document.querySelector('input[name=bayar]:checked');
+  if (!pilih) { box.hidden = true; box.innerHTML = ''; box.dataset.tipe = ''; return; }
+  const items = getItems(), delivery = $('#orderForm').metode.value === 'Delivery';
+  const total = items.reduce((a, i) => a + i.harga * i.qty, 0); // ongkir belum termasuk, dikonfirmasi penjual
+  const tipe = pilih.dataset.tipe;
+  // Jika jenis pembayaran sama, cukup perbarui jumlahnya (gambar QRIS tidak dimuat ulang)
+  const jumlah = box.querySelector('[data-total]');
+  if (box.dataset.tipe === tipe && jumlah) { jumlah.textContent = rp(total); return; }
+  let isi = '';
+  if (tipe === 'qris') {
+    isi = `<h3>Pembayaran QRIS</h3>
+      <p class="hint">Scan kode QRIS berikut, lalu bayar sebesar <b data-total>${rp(total)}</b>.</p>
+      <img class="qris-img" src="${esc(S.settings.qris || CONFIG.qrisUrl)}" alt="Kode QRIS ${esc(S.settings.nama_toko || CONFIG.namaToko)}">`;
+  } else if (tipe === 'transfer') {
+    isi = `<h3>Transfer bank</h3>
+      <p class="hint">Transfer sebesar <b data-total>${rp(total)}</b> ke rekening berikut:</p>
+      ${blokRekening()}`;
+  } else {
+    isi = `<h3>Pembayaran tunai</h3><p class="tunai-note">${esc(CONFIG.teksTunai)}</p>`;
+  }
+  box.innerHTML = isi;
+  box.dataset.tipe = tipe;
+  box.hidden = false;
+  const img = box.querySelector('img');
+  if (img) img.onerror = () => img.replaceWith(Object.assign(document.createElement('p'), {
+    className: 'hint', textContent: 'Gambar QRIS belum tersedia. Silakan hubungi penjual.'
+  }));
+}
+
+/* ===== Ringkasan pesanan otomatis ===== */
+function getItems() {
+  const hasil = [];
+  S.products.forEach(p => {
+    const c = CART[p.id];
+    if (!c) return;
+    p.varian.forEach(v => {
+      const q = c.qtys[v.nama] || 0;
+      if (q > 0) hasil.push({ id: p.id, nama: p.nama, harga: v.harga, varian: v.nama, qty: q, catatan: c.catatan });
+    });
+  });
+  return hasil;
+}
+
+function renderSummary() {
+  renderPaymentInfo(); // panel pembayaran ikut diperbarui
+  const items = getItems(), delivery = $('#orderForm').metode.value === 'Delivery';
+  const ongkir = 0; // ongkir ditentukan penjual, dikonfirmasi lewat WhatsApp
+  const sub = items.reduce((a, i) => a + i.harga * i.qty, 0);
+  $('#alamatNote').textContent = delivery ? '(wajib diisi)' : '(opsional)';
+  $('#summary').innerHTML = items.length ? `<h3>Ringkasan pesanan</h3>
+    <table>${items.map(i => `<tr><td>${esc(i.nama)}${i.varian ? ` <small>(${esc(i.varian)})</small>` : ''}<br><small>${i.qty} × ${rp(i.harga)}</small></td><td class="r">${rp(i.harga * i.qty)}</td></tr>`).join('')}
+    <tr><td>Subtotal</td><td class="r">${rp(sub)}</td></tr>
+    <tr><td>Biaya pengiriman</td><td class="r">${delivery ? 'Akan dikonfirmasi penjual' : '–'}</td></tr>
+    <tr class="tot"><td>Total pembayaran${delivery ? ' <small>(belum termasuk ongkir)</small>' : ''}</td><td class="r">${rp(sub + ongkir)}</td></tr></table>`
+    : '<p class="hint">Pilih menu dan jumlah untuk melihat ringkasan.</p>';
+}
+
+/* ===== Validasi & pengiriman pesanan ===== */
+function readForm() {
+  const f = $('#orderForm');
+  return {
+    nama: f.nama.value.trim(),
+    wa: f.wa.value.replace(/[\s\-()]/g, ''),
+    alamat: f.alamat.value.trim(),
+    metode: f.querySelector('input[name=metode]:checked')?.value || '',
+    tglAmbil: f.tglAmbilTgl.value && f.tglAmbilJam.value && f.tglAmbilMenit.value
+      ? `${f.tglAmbilTgl.value}T${f.tglAmbilJam.value}:${f.tglAmbilMenit.value}` : '',
+    bayar: f.querySelector('input[name=bayar]:checked')?.value || '',
+    catatan: f.catatan.value.trim()
+  };
+}
+
+function validate(o) {
+  if (!o.nama) return 'Nama lengkap wajib diisi.';
+  if (!/^(\+?62|0)\d{8,13}$/.test(o.wa)) return 'Nomor WhatsApp tidak valid. Contoh: 081234567890.';
+  if (o.metode === 'Delivery' && !o.alamat) return 'Alamat pengiriman wajib diisi untuk pesanan yang diantar.';
+  if (!o.tglAmbil) return 'Tanggal dan waktu ambil/kirim wajib diisi.';
+  if (new Date(o.tglAmbil) < new Date(Date.now() - 60000)) return 'Tanggal dan waktu ambil/kirim tidak boleh di masa lalu.';
+  if (!o.bayar) return 'Pilih metode pembayaran.';
+  if (!o.items.length) return 'Pilih minimal satu produk dengan jumlah lebih dari 0.';
+  return '';
+}
+
+function waLink(o) {
+  const name = S.settings.nama_toko || CONFIG.namaToko;
+  const wa = (S.settings.wa || '').replace(/\D/g, '').replace(/^0/, '62');
+  const delivery = o.metode === 'Delivery';
+  const detail = o.items.map((i, n) => `${n + 1}. ${i.nama}${i.varian ? ' (' + i.varian + ')' : ''} x${i.qty} = ${rp(i.harga * i.qty)}` + (i.catatan ? `\n   Catatan: ${i.catatan}` : ''));
+  const msg = [
+    `*PESANAN BARU – ${name}*`, `ID: ${o.id}`, `Nama: ${o.nama}`, `WhatsApp: ${o.wa}`,
+    `Penerimaan: ${delivery ? 'Diantar' : 'Diambil sendiri'}`,
+    ...(delivery ? [`Alamat: ${o.alamat}`] : []),
+    `Ambil/kirim: ${fmtTgl(o.tglAmbil)}`, `Pembayaran: ${o.bayar}`, '', '*Detail pesanan*',
+    ...detail, '',
+    `Subtotal: ${rp(o.subtotal)}`, `Ongkir: ${delivery ? 'akan dikonfirmasi penjual' : '-'}`, `*Total: ${rp(o.total)}*${delivery ? ' (belum termasuk ongkir)' : ''}`,
+    ...(o.catatan ? ['', `Catatan: ${o.catatan}`] : [])
+  ].join('\n');
+  return `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`;
+}
+
+function initDates() {
+  const f = $('#orderForm');
+  f.tglPesan.value = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  f.tglAmbilTgl.min = localISO(new Date()).slice(0, 10);
+}
+
+$('#orderForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const o = readForm();
+  o.items = getItems();
+  const err = validate(o);
+  if (err) return toast(esc(err), 'err');
+
+  // ID pesanan dipakai ulang jika pengiriman gagal dan data tidak berubah, agar tidak tercatat ganda
+  const sig = JSON.stringify([o.nama, o.wa, o.alamat, o.metode, o.tglAmbil, o.bayar, o.catatan, o.items]);
+  if (!pending || pending.sig !== sig) pending = { sig, id: 'MK-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase() };
+  o.id = pending.id;
+
+  const btn = $('#submitBtn');
+  const win = window.open('', '_blank'); // dibuka sekarang agar tidak diblokir browser
+  btn.disabled = true; btn.textContent = 'Menyimpan pesanan…';
+  try {
+    const r = await api({ action: 'order', order: o });
+    // Notifikasi berhasil hanya tampil setelah server mengonfirmasi penyimpanan
+    Object.assign(o, { subtotal: r.subtotal, ongkir: r.ongkir, total: r.total });
+    pending = null;
+    const url = waLink(o);
+    if (win) win.location.href = url;
+    toast(`Pesanan <b>${esc(o.id)}</b> tersimpan. <a href="${url}" target="_blank" rel="noopener">Buka WhatsApp</a>`, 'ok', 15000);
+    $('#orderForm').reset();
+    Object.keys(CART).forEach(k => delete CART[k]); PAGE = 1;
+    renderProducts(); renderKeranjang(); initDates(); renderSummary();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (ex) {
+    if (win) win.close();
+    toast(`Pesanan <b>belum tersimpan</b>: ${esc(ex.message)} Data Anda masih ada, silakan kirim ulang.`, 'err', 12000);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Kirim Pesanan via WhatsApp';
+  }
+});
+
+/* ===== Navigasi & interaksi form ===== */
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-step]');
+  if (!b) return;
+  const q = b.parentElement.querySelector('.qty');
+  q.value = clampQty(Number(q.value) + Number(b.dataset.step));
+  renderSummary();
+});
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  if (e.target.closest('#products,#orderForm')) renderSummary();
+}));
+
+function renderPayment() {
+  $('#bayarBox').innerHTML = CONFIG.metodePembayaran.map(m =>
+    `<label class="chip"><input type="radio" name="bayar" value="${esc(m.label)}" data-tipe="${esc(m.tipe)}"> ${esc(m.label)}</label>`).join('');
+}
+
+// Pilihan jam 00-23 dan menit 00-59 (format 24 jam, tidak bergantung pengaturan perangkat)
+function isiJam() {
+  const f = $('#orderForm'), dua = n => String(n).padStart(2, '0');
+  f.tglAmbilJam.innerHTML = '<option value="">Jam</option>' + Array.from({ length: 24 }, (_, i) => `<option value="${dua(i)}">${dua(i)}</option>`).join('');
+  f.tglAmbilMenit.innerHTML = '<option value="">Menit</option>' + Array.from({ length: 60 }, (_, i) => `<option value="${dua(i)}">${dua(i)}</option>`).join('');
+}
+
+/* ===== Rekening transfer dengan tombol Salin ===== */
+// Setiap baris (atau bagian yang dipisah ";") dianggap satu rekening
+function blokRekening() {
+  const daftar = String(S.settings.bank || '').split(/\n|;/).map(s => s.trim()).filter(Boolean);
+  if (!daftar.length) return '<div class="rek">Nomor rekening belum diatur penjual.</div>';
+  return daftar.map(teks => {
+    const cocok = teks.match(/\d[\d\s-]{4,}\d/);
+    const angka = cocok ? cocok[0].replace(/\D/g, '') : '';
+    return `<div class="rek-baris"><div class="rek">${esc(teks)}</div>${angka
+      ? `<button type="button" class="btn-salin" data-salin="${esc(angka)}" aria-label="Salin nomor rekening ${esc(angka)}">Salin</button>`
+      : ''}</div>`;
+  }).join('');
+}
+
+// Menyalin hanya nomor rekening ke clipboard
+async function salinRekening(angka, tombol) {
+  let berhasil = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(angka);
+      berhasil = true;
+    }
+  } catch (e) { berhasil = false; }
+  if (!berhasil) berhasil = salinCadangan(angka);
+  if (berhasil) {
+    tombol.textContent = 'Tersalin!';
+    tombol.classList.add('tersalin');
+    clearTimeout(tombol._h);
+    tombol._h = setTimeout(() => {
+      tombol.textContent = 'Salin';
+      tombol.classList.remove('tersalin');
+    }, 2000);
+  } else {
+    // Clipboard tidak bisa dipakai: nomor dipilih agar bisa disalin manual
+    const rek = tombol.parentElement && tombol.parentElement.querySelector('.rek');
+    if (rek) {
+      const rentang = document.createRange();
+      rentang.selectNodeContents(rek);
+      const pilihan = window.getSelection();
+      pilihan.removeAllRanges();
+      pilihan.addRange(rentang);
+    }
+    toast('Gagal menyalin otomatis. Nomor rekening sudah dipilih, silakan salin secara manual.', 'err', 7000);
+  }
+}
+
+// Cara cadangan bila Clipboard API tidak tersedia (misalnya halaman dibuka dari file di komputer)
+function salinCadangan(teks) {
+  const area = document.createElement('textarea');
+  area.value = teks;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(area);
+  return ok;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-salin]');
+  if (b) salinRekening(b.dataset.salin, b);
+});
+
+/* ===== Keranjang, pilih varian, dan data pelanggan ===== */
+let PILIH_ID = null;
+
+function bukaPilih(id) {
+  const p = S.products.find(x => x.id === id);
+  if (!p) return;
+  PILIH_ID = id;
+  const c = CART[id] || { qtys: {}, catatan: '' };
+  $('#pilihJudul').textContent = p.nama;
+  $('#pilihVarian').innerHTML = p.varian.map(v => `<div class="vrow" data-varian="${esc(v.nama)}">
+      <div class="vinfo"><span class="vnama">${esc(v.nama)}</span><span class="vharga">${rp(v.harga)}</span>${v.ket ? `<small class="var-ket">${esc(v.ket)}</small>` : ''}</div>
+      <div class="stepper"><button type="button" data-step="-1" aria-label="Kurangi ${esc(v.nama)}">−</button><input class="qty" type="number" min="0" max="99" value="${clampQty(c.qtys[v.nama] || 0)}" inputmode="numeric" aria-label="Jumlah ${esc(v.nama)}"><button type="button" data-step="1" aria-label="Tambah ${esc(v.nama)}">+</button></div>
+    </div>`).join('');
+  $('#pilihCatatan').value = c.catatan || '';
+  $('#pilihModal').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function tutupPilih() {
+  $('#pilihModal').hidden = true;
+  document.body.style.overflow = '';
+  PILIH_ID = null;
+}
+
+function simpanPilih() {
+  const p = S.products.find(x => x.id === PILIH_ID);
+  if (!p) return tutupPilih();
+  const qtys = {};
+  $('#pilihVarian').querySelectorAll('.vrow').forEach(r => {
+    const q = clampQty(r.querySelector('.qty').value);
+    if (q > 0) qtys[r.dataset.varian] = q;
+  });
+  if (Object.keys(qtys).length) CART[p.id] = { qtys: qtys, catatan: $('#pilihCatatan').value.trim() };
+  else delete CART[p.id];
+  tutupPilih();
+  renderProducts();
+  renderKeranjang();
+  renderSummary();
+  toast(Object.keys(qtys).length ? 'Ditambahkan ke keranjang.' : 'Pilihan dikosongkan.', 'ok', 2500);
+}
+
+function ubahKeranjang(id, nama, selisih) {
+  const c = CART[id];
+  if (!c) return;
+  const q = Math.min(99, Math.max(0, (c.qtys[nama] || 0) + selisih));
+  if (q > 0) c.qtys[nama] = q; else delete c.qtys[nama];
+  if (!Object.keys(c.qtys).length) delete CART[id];
+  renderProducts(); renderKeranjang(); renderSummary();
+}
+
+function hapusDariKeranjang(id, nama) {
+  const c = CART[id];
+  if (c) {
+    delete c.qtys[nama];
+    if (!Object.keys(c.qtys).length) delete CART[id];
+  }
+  renderProducts(); renderKeranjang(); renderSummary();
+}
+
+function renderKeranjang() {
+  const items = getItems();
+  const total = items.reduce((a, i) => a + i.harga * i.qty, 0);
+  const porsi = items.reduce((a, i) => a + i.qty, 0);
+  $('#keranjangKosong').hidden = items.length > 0;
+  $('#keranjangIsi').hidden = items.length === 0;
+  $('#keranjangList').innerHTML = items.map(i => `<div class="krow">
+      <div class="kinfo"><b>${esc(i.nama)}</b>${i.varian ? ` <small>(${esc(i.varian)})</small>` : ''}
+        <small class="khar">${rp(i.harga)} × ${i.qty} = ${rp(i.harga * i.qty)}</small>
+        ${i.catatan ? `<small class="khar">Catatan: ${esc(i.catatan)}</small>` : ''}</div>
+      <div class="kaksi">
+        <div class="stepper"><button type="button" data-kstep="-1" data-kid="${esc(i.id)}" data-kvar="${esc(i.varian)}" aria-label="Kurangi">−</button><span class="kq">${i.qty}</span><button type="button" data-kstep="1" data-kid="${esc(i.id)}" data-kvar="${esc(i.varian)}" aria-label="Tambah">+</button></div>
+        <button type="button" class="danger small" data-khapus="${esc(i.id)}" data-kvar="${esc(i.varian)}">Hapus</button>
+      </div></div>`).join('');
+  $('#keranjangTotal').textContent = rp(total);
+  $('#bilahTeks').textContent = `${porsi} porsi · ${rp(total)}`;
+  $('#bilah').hidden = items.length === 0;
+  document.body.classList.toggle('ada-bilah', items.length > 0);
+  if (!items.length) $('#orderForm').hidden = true;
+}
+
+document.addEventListener('click', e => {
+  const k = e.target.closest('[data-kstep]');
+  if (k) return ubahKeranjang(k.dataset.kid, k.dataset.kvar, Number(k.dataset.kstep));
+  const h = e.target.closest('[data-khapus]');
+  if (h) return hapusDariKeranjang(h.dataset.khapus, h.dataset.kvar);
+  const pl = e.target.closest('[data-pilih]');
+  if (pl) bukaPilih(pl.dataset.pilih);
+});
+$('#pilihSimpan').addEventListener('click', simpanPilih);
+$('#pilihBatal').addEventListener('click', tutupPilih);
+$('#pilihTutup').addEventListener('click', tutupPilih);
+$('#pilihModal').addEventListener('click', e => { if (e.target.id === 'pilihModal') tutupPilih(); });
+$('#lanjut').addEventListener('click', () => {
+  $('#orderForm').hidden = false;
+  renderSummary();
+  $('#orderForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#bilahLihat').addEventListener('click', () => $('#keranjang').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+
+/* ===== Start ===== */
+document.addEventListener('DOMContentLoaded', () => {
+  renderPayment();
+  isiJam();
+  renderKeranjang();
+  $('#pgPrev').addEventListener('click', () => gantiHalaman(-1));
+  $('#pgNext').addEventListener('click', () => gantiHalaman(1));
+  $('#storeName').textContent = CONFIG.namaToko;
+  initDates();
+  load();
+});
+</script>
+</body>
+</html>
